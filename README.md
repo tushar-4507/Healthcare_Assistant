@@ -1,33 +1,30 @@
 # Healthcare Assistant
 
-A React + FastAPI + MongoDB + RAG healthcare chatbot.
+React + FastAPI + MongoDB + FAISS + Groq.
 
-## Architecture
-
-```text
-React Frontend
-   |
-   | HttpOnly JWT cookie + REST APIs
-   v
-FastAPI
-   |---- MongoDB -> users / conversations / messages
-   |
-   |---- FAISS -> medical knowledge retrieval
-   |
-   `---- Groq LLM -> final response
+## Structure
+```
+Backend/
+  app/
+    main.py        app setup
+    core/          settings, database, security
+    routes/        auth, conversations, chat
+    services/      rag, safety
+    schemas.py
+  scripts/build_index.py
+  data/
+Frontend/
 ```
 
-## New upgrades
+## Run (macOS)
+```bash
+cd Backend
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
+cp -n .env.example .env        # add your keys
+python scripts/build_index.py  # skips work only if you copied an old index
+uvicorn app.main:app --reload --port 8000
+```
+Second terminal: see Frontend/README.md.
 
-- MongoDB-backed user accounts.
-- Password hashing; raw passwords are never stored.
-- JWT authentication stored in an HttpOnly cookie.
-- Protected chat routes.
-- Per-user chat conversations.
-- Persistent chat history in MongoDB.
-- ChatGPT-style left sidebar with New Chat, conversation selection and delete.
-- Recent conversation messages are included as model context for follow-up questions.
-- Conversation title is generated from the first message.
-- RAG embedding model is consistent between index creation and API loading.
-
-See `Backend/README.md` for setup.
+Emergency detection is a keyword list and can miss cases. It is not a medical safety system.

@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import pandas as pd
 from langchain_community.document_loaders import PyPDFLoader, DirectoryLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -7,7 +8,8 @@ from langchain_community.vectorstores import FAISS
 from langchain.docstore.document import Document
 from tqdm import tqdm
 
-DATA_PATH = "data/"
+BASE_DIR = Path(__file__).resolve().parents[1]
+DATA_PATH = str(BASE_DIR / "data")
 
 def load_pdf_files(data_path):
     loader = DirectoryLoader(data_path, glob='*.pdf', loader_cls=PyPDFLoader)
@@ -24,7 +26,7 @@ def load_csv_data(data_path):
     for file_name in csv_files:
         file_path = os.path.join(data_path, file_name)
         try:
-            df = pd.read_csv(file_path)
+            df = pd.read_csv(file_path).rename(columns={'questions': 'question', 'answers': 'answer'})
             
             # --- Specific handling for different CSV formats ---
             
@@ -82,7 +84,7 @@ else:
         return embedding_model
     embedding_model = get_embedding_model()
 
-    DB_FAISS_PATH = "vectorstore/db_faiss"
+    DB_FAISS_PATH = str(BASE_DIR / "vectorstore" / "db_faiss")
     if os.path.exists(DB_FAISS_PATH):
         db = FAISS.load_local(DB_FAISS_PATH, embedding_model, allow_dangerous_deserialization=True)
         print("Vector store loaded from disk.")
@@ -92,8 +94,8 @@ else:
             print("No text chunks to process. Exiting.")
             exit()
             
-        db = FAISS.from_documents([text_chunks[0]], embedding_model)
-        for chunk in tqdm(text_chunks[1:], desc="Adding chunks to FAISS index"):
-            db.add_documents([chunk])
+        db = FAISS.from_documents(text_chunks[:500], embedding_model)
+        for i in tqdm(range(500, len(text_chunks), 500), desc="Indexing"):
+            db.add_documents(text_chunks[i:i + 500])
     db.save_local(DB_FAISS_PATH)
     print("Vector store created successfully.")

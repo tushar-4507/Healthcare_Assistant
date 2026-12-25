@@ -3,7 +3,7 @@ import Navbar from "../components/Navbar";
 import { useAuth } from "../context/AuthContext";
 import { toast } from "react-toastify";
 
-const Message = ({ role, content }) => {
+const Message = ({ role, content, sources, emergency }) => {
   const isUser = role === "user";
 
   return (
@@ -12,10 +12,17 @@ const Message = ({ role, content }) => {
         className={`max-w-[78%] rounded-2xl px-4 py-3 whitespace-pre-wrap leading-relaxed ${
           isUser
             ? "bg-purple-600 text-white rounded-br-sm"
+            : emergency
+            ? "bg-red-50 text-red-800 border border-red-400 rounded-bl-sm"
             : "bg-gray-100 text-gray-800 rounded-bl-sm"
         }`}
       >
         {content}
+        {sources?.length > 0 && (
+          <div className="mt-3 pt-2 border-t border-gray-300 text-xs text-gray-500">
+            Sources: {sources.join(", ")}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -30,6 +37,21 @@ const MainPage = () => {
   const [query, setQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+
+  const [voiceLang, setVoiceLang] = useState("en-IN");
+  const [isListening, setIsListening] = useState(false);
+
+  const startVoice = () => {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) return toast.info("Voice input works in Chrome, Edge or Safari");
+    const recognition = new Recognition();
+    recognition.lang = voiceLang;
+    recognition.onresult = (e) => setQuery(e.results[0][0].transcript);
+    recognition.onerror = () => toast.error("Could not hear you. Check microphone permission.");
+    recognition.onend = () => setIsListening(false);
+    setIsListening(true);
+    recognition.start();
+  };
 
   const activeConversation = useMemo(
     () => conversations.find((item) => item.id === activeConversationId),
@@ -83,6 +105,7 @@ const MainPage = () => {
   }, []);
 
   const createNewChat = async () => {
+    if (isLoading) return;
     try {
       const response = await fetch(`${API_URL}/conversations`, {
         method: "POST",
@@ -105,6 +128,7 @@ const MainPage = () => {
   };
 
   const handleSelectConversation = async (conversationId) => {
+    if (isLoading) return;
     try {
       setActiveConversationId(conversationId);
       await loadMessages(conversationId);
@@ -114,6 +138,7 @@ const MainPage = () => {
   };
 
   const deleteConversation = async (conversationId) => {
+    if (isLoading) return;
     try {
       const response = await fetch(
         `${API_URL}/conversations/${conversationId}`,
@@ -181,28 +206,48 @@ const MainPage = () => {
         throw new Error(errorData.detail || "Unable to generate response");
       }
 
-      const data = await response.json();
+      const botId = `temp-bot-${Date.now()}`;
+      let bot = { id: botId, role: "assistant", content: "" };
+      setMessages((prev) => [...prev, bot]);
+      const update = (changes) => {
+        bot = { ...bot, ...changes };
+        const next = bot;
+        setMessages((prev) => prev.map((item) => (item.id === botId ? next : item)));
+      };
 
-      setActiveConversationId(data.conversation_id);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `temp-bot-${Date.now()}`,
-          role: "assistant",
-          content: data.response,
-        },
-      ]);
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let finished = false;
 
-      // Keep sidebar title/order in sync with backend.
-      setConversations((prev) => {
-        const withoutCurrent = prev.filter(
-          (item) => item.id !== data.conversation.id
-        );
-        return [data.conversation, ...withoutCurrent];
-      });
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop();
+
+        for (const line of lines.filter(Boolean)) {
+          const data = JSON.parse(line);
+          if (data.type === "error") throw new Error(data.detail);
+          if (data.type === "token") {
+            update({ content: bot.content + data.text, emergency: bot.emergency || data.emergency });
+          }
+          if (data.type === "done") {
+            finished = true;
+            update({ sources: data.sources });
+            setActiveConversationId(data.conversation.id);
+            setConversations((prev) => [
+              data.conversation,
+              ...prev.filter((item) => item.id !== data.conversation.id),
+            ]);
+          }
+        }
+      }
+      if (!finished) throw new Error("Connection lost. Please try again.");
     } catch (error) {
       toast.error(error.message);
-      setMessages((prev) => prev.slice(0, -1));
+      setMessages((prev) => prev.filter((item) => item.emergency || !String(item.id).startsWith("temp-bot")));
       setQuery(cleanQuery);
     } finally {
       setIsLoading(false);
@@ -314,6 +359,8 @@ const MainPage = () => {
                     key={message.id}
                     role={message.role}
                     content={message.content}
+                    sources={message.sources}
+                    emergency={message.emergency}
                   />
                 ))
               )}
@@ -335,9 +382,31 @@ const MainPage = () => {
                   placeholder="Message HealthChatbot..."
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  className="w-full px-5 py-4 pr-14 rounded-2xl border border-gray-300 bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-purple-300"
+                  className="w-full px-5 py-4 pr-44 rounded-2xl border border-gray-300 bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-purple-300"
                   disabled={isLoading}
                 />
+
+                <div className="absolute right-14 top-1/2 -translate-y-1/2 flex items-center gap-2">
+                  <select
+                    value={voiceLang}
+                    onChange={(e) => setVoiceLang(e.target.value)}
+                    className="text-xs text-gray-600 bg-transparent"
+                    aria-label="Voice language"
+                  >
+                    <option value="en-IN">EN</option>
+                    <option value="hi-IN">हिं</option>
+                    <option value="mr-IN">मरा</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={startVoice}
+                    disabled={isLoading || isListening}
+                    className={`w-9 h-9 rounded-full ${isListening ? "bg-red-100 animate-pulse" : "bg-gray-100"}`}
+                    title="Speak your question"
+                  >
+                    🎤
+                  </button>
+                </div>
 
                 <button
                   type="submit"
