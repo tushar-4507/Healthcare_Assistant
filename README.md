@@ -2,7 +2,7 @@
 
 An AI chatbot that answers health questions in simple English, Hindi or Marathi. It uses retrieval-augmented generation (RAG): it first searches medical documents, then writes an answer using what it found.
 
-> **Disclaimer:** This project is for education only. It does not diagnose illness or replace a doctor. In an emergency in India, call **112**.
+> **Disclaimer:** This project is for learning and education purpose only. It does not diagnose illness or replace a doctor. In an emergency in India, call **112**.
 
 ## Features
 
